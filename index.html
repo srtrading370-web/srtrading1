@@ -2,16 +2,7 @@
 <html lang="bn">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#0f2942">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="S R Trading">
-<link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ডিস্ট্রিবিউটর ম্যানেজমেন্ট সফটওয়্যার</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Tiro+Bangla&display=swap" rel="stylesheet">
@@ -229,6 +220,9 @@ select,input[type=date],input[type=text],input[type=number],input[type=tel]{font
   .cart-row input:nth-of-type(2){grid-area:rate;}
   .cart-row button{grid-area:btn;width:100%;}
   .cart-row > div:empty{display:none;}
+  .cart-row.sa-row{grid-template-areas:"prod prod" "qty ret" "rate rate" "btn btn";}
+  .cart-row.sa-row input:nth-of-type(2){grid-area:ret;}
+  .cart-row.sa-row input:nth-of-type(3){grid-area:rate;}
   table{font-size:12px;}
   thead th,tbody td{padding:7px 8px;}
   .btn{padding:9px 14px;font-size:13px;}
@@ -243,6 +237,13 @@ select,input[type=date],input[type=text],input[type=number],input[type=tel]{font
   .stat-card .val{font-size:16px;}
   table{font-size:11.5px;}
 }
+/* বিক্রয় সিট কম্প্যাক্ট: বেশি Product এন্ট্রি দেখা যাবে */
+#saCartArea table{font-size:12px;}
+#saCartArea th,#saCartArea td{padding:3px 6px;line-height:1.25;}
+#saCartArea .close-x{padding:0 6px;font-size:13px;}
+#saCartArea .cart-total{font-size:13px;margin-top:8px;}
+.cart-row.sa-row{gap:6px;margin-bottom:6px;}
+.cart-row.sa-row input,.cart-row.sa-row select{padding:6px 8px;font-size:13px;}
 </style>
 </head>
 <body>
@@ -335,7 +336,7 @@ function emptyDB(){
     dailyBakiList:[],
     employees:[],
     salaryPayments:[],
-    damages:[],
+    damages:[], dues:[], duePayments:[],
     users:[],
     invoiceCounters:{ lifting:1000, sales:1000 }
   };
@@ -901,7 +902,7 @@ document.addEventListener('click', e=>{
   const b=e.target.closest('button');
   if(!b) return;
   const attrNames=['data-edit-sp','data-del-sp','data-sale-edit','data-sale-del','data-edit-product','data-del-prod','data-edit-opening',
-    'data-lift-edit','data-lift-del','data-damage-edit','data-damage-delete','data-edit-cb','data-del-cb',
+    'data-lift-edit','data-lift-del','data-damage-edit','data-damage-delete','data-due-edit','data-due-delete','data-edit-cb','data-del-cb',
     'data-edit-usr','data-del-usr','data-del-company','data-del-cat',
     'data-edit-sr','data-del-sr','data-edit-cp','data-del-cp','data-edit-daily-baki','data-del-daily-baki',
     'data-edit-emp','data-del-emp'];
@@ -966,6 +967,7 @@ const NAV_ITEMS = [
   {sep:true},
   {id:'stock', label:'Stock', ico:'🏬'},
    {id:'damage', label:'Damage Sheet', ico:'⚠️'},
+  {id:'due', label:'Due / বাকি Sheet', ico:'💸'},
   {id:'cashbook', label:'Daily Cashbook', ico:'💰'},
   {id:'salary', label:'Salary / Employees', ico:'👥'},
   {id:'reports', label:'Reports', ico:'📈'},
@@ -1008,7 +1010,7 @@ const PAGE_TITLES = {
   products:'Product ব্যবস্থাপনা', lifting:'Lifting (কোম্পানি থেকে ক্রয়)', supplierPayment:'Supplier Payment',
   areaCustomer:'এরিয়া ও কাস্টমার ব্যবস্থাপনা',
   sales:'Sales (বিক্রয়)', salesReturn:'Sales Return', customerBaki:'Customer Baki', statement:'Customer Statement (এরিয়া/কাস্টমার)', dailyBaki:'দৈনিক বাকি লিস্ট',
-  stock:'Stock রিপোর্ট', damage:'Damage Sheet', cashbook:'Daily Cashbook',
+  stock:'Stock রিপোর্ট', damage:'Damage Sheet', due:'Due / বাকি Sheet', cashbook:'Daily Cashbook',
   salary:'Salary / Employees', reports:'Reports', users:'ইউজার ম্যানেজমেন্ট', backup:'Backup / Restore'
 };
 
@@ -1042,6 +1044,7 @@ function render(){
     case 'dailyBaki': c.innerHTML = renderDailyBaki(); afterDailyBaki(); break;
     case 'stock': c.innerHTML = renderStock(); afterStock(); break;
     case 'damage': c.innerHTML = renderDamage(); afterDamage(); break;
+    case 'due': c.innerHTML = renderDue(); afterDue(); break;
     case 'cashbook': c.innerHTML = renderCashbook(); afterCashbook(); break;
     case 'salary': c.innerHTML = renderSalary(); afterSalary(); break;
     case 'reports': c.innerHTML = renderReports(); afterReports(); break;
@@ -1093,12 +1096,17 @@ function recalcSale(s){
   const subtotal=items.reduce((sum,it)=>sum+Number(it.qty||0)*Number(it.rate||0),0);
   const discountAmount=Math.min(Math.max(Number(s.discountAmount||0),0),subtotal);
   const totalDamage=damages.reduce((sum,d)=>sum+Number(d.total||0),0);
+  // Due / বাকি: Due Sheet থেকে দোকান অনুযায়ী বাকি টাকা এই Invoice-এর Total থেকে বাদ যায়।
+  // এটি লোকসান নয় (বিক্রি হয়েছে, টাকা পরে আসবে), তাই Profit কমে না।
+  const dues=(DB.dues||[]).filter(d=>d.salesId===s.id);
+  const totalDue=dues.reduce((sum,d)=>sum+Number(d.amount||0),0);
   // Sales Return is an invoice-level deduction: returned goods reduce the
   // invoice total and customer balance, while returned quantity comes back
   // into stock.  Returns are linked by salesId.
   const returns=linkedSalesReturns(s);
   const totalReturn=returns.reduce((sum,r)=>sum+salesReturnTotal(r),0);
-  const netSales=Math.max(subtotal-discountAmount-totalDamage-totalReturn,0);
+  const netSales=Math.max(subtotal-discountAmount-totalDamage-totalReturn-totalDue,0);
+  const marginBase=netSales+totalDue; // Due বাদ গেলেও Margin-এর ভিত্তি অপরিবর্তিত থাকে
 
   // Original Gross Profit = sum of the line-level profits shown on the invoice.
   // Use the product purchase price that belongs to each invoice line.
@@ -1136,12 +1144,13 @@ function recalcSale(s){
   const grossProfit=originalGrossProfit-discountAmount-damageProfitLoss-returnProfitLoss;
   const commission=Math.max(Number(s.commission||0),0);
   const netProfit=grossProfit-commission;
-  const grossMargin=netSales?(grossProfit/netSales*100):0;
-  const netMargin=netSales?(netProfit/netSales*100):0;
+  const grossMargin=marginBase?(grossProfit/marginBase*100):0;
+  const netMargin=marginBase?(netProfit/marginBase*100):0;
 
   s.subtotal=subtotal;
   s.discountAmount=discountAmount;
   s.damageAmount=totalDamage;
+  s.dueAmount=totalDue;
   s.returnAmount=totalReturn;
   s.total=netSales;
   s.grossProfit=grossProfit;
@@ -1170,8 +1179,8 @@ function productStock(pid){
   DB.liftings.forEach(l=> l.items.forEach(it=>{ if(it.productId===pid) lifted+=Number(it.qty); }));
   DB.sales.forEach(s=> s.items.forEach(it=>{ if(it.productId===pid) sold+=Number(it.qty); }));
   DB.salesReturns.forEach(r=> r.items.forEach(it=>{ if(it.productId===pid) returned+=Number(it.qty); }));
-  const damaged = (DB.damages||[]).reduce((sum,d)=>sum + (d.productId===pid ? Number(d.qty||0) : 0),0);
-  return Number(p.openingStock||0) + lifted - sold + returned - damaged;
+  // Damage আলাদা হিসাব: Damage Sheet-এ সংরক্ষিত থাকে, মূল Stock-এর সাথে যোগ/বিয়োগ হয় না।
+  return Number(p.openingStock||0) + lifted - sold + returned;
 }
 
 function companySupplierBaki(companyId){
@@ -1183,6 +1192,15 @@ function companySupplierBaki(companyId){
 
 function customerKey(name, phone){ return (name||'').trim().toLowerCase()+'|'+(phone||'').trim(); }
 
+// Invoice-এর সাথে যুক্ত Sales Return খুঁজে বের করে (salesId / saleId / invoiceNo দিয়ে)।
+function returnLinkedSale(r){
+  if(!r) return null;
+  return (DB.sales||[]).find(s=>
+    (r.salesId && String(r.salesId)===String(s.id)) ||
+    (r.saleId && String(r.saleId)===String(s.id)) ||
+    (r.invoiceNo && String(r.invoiceNo).trim()===String(s.invoiceNo||'').trim())
+  ) || null;
+}
 function allCustomers(){
   const map = {};
   DB.sales.forEach(s=>{
@@ -1192,14 +1210,17 @@ function allCustomers(){
     map[k].paid += Number(s.paid||0);
   });
   DB.salesReturns.forEach(r=>{
-    const k = customerKey(r.customerName, r.customerPhone);
-    if(!map[k]) map[k] = {name:r.customerName, phone:r.customerPhone, sales:0, paid:0, returns:0, collected:0};
-    map[k].returns += Number(r.total||0);
+    // Invoice-এর সাথে যুক্ত Return আগেই s.total থেকে বাদ গেছে (recalcSale)।
+    // তাই এখানে সেই Return যোগ করে "মোট Sales" Return-এর আগের মানে নেওয়া হচ্ছে,
+    // তারপর Return একবারই বাদ যাচ্ছে। Invoice-এর সাথে যুক্ত নয় এমন পুরনো Return শুধু Baki থেকে বাদ যায়।
+    const s = returnLinkedSale(r);
+    const k = s ? customerKey(s.customerName, s.customerPhone) : customerKey(r.customerName, r.customerPhone);
+    if(!map[k]) map[k] = {name:(s?s.customerName:r.customerName), phone:(s?s.customerPhone:r.customerPhone), sales:0, paid:0, returns:0, collected:0};
+    const amt = salesReturnTotal(r);
+    map[k].returns += amt;
+    if(s) map[k].sales += amt;
   });
   DB.customerPayments.forEach(p=>{
-    // Invoice-linked collections already increase that invoice's paid amount,
-    // so they must NOT be deducted a second time here. Only old/unallocated
-    // customer collections are deducted from the customer-level balance.
     if(p.salesId) return;
     const k = customerKey(p.customerName, p.customerPhone);
     if(!map[k]) map[k] = {name:p.customerName, phone:p.customerPhone, sales:0, paid:0, returns:0, collected:0};
@@ -1567,7 +1588,7 @@ function openLiftingInvoicePDF(liftingId){
   if(!w){alert('Popup blocked হয়েছে। Browser-এ popup allow করুন।');return;}
   w.document.write(`<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(l.invoiceNo)} - Lifting Invoice</title>
   <style>body{font-family:Arial,'Noto Sans Bengali',sans-serif;margin:0;padding:28px;color:#111}.wrap{max-width:850px;margin:auto}.head{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:14px}.name{font-size:25px;font-weight:700}.muted{color:#666;font-size:13px;line-height:1.6}.title{font-size:22px;font-weight:700}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #aaa;padding:8px;font-size:13px}th{background:#f1f1f1}.right{text-align:right}.summary{margin-left:auto;width:320px;margin-top:16px}.summary div{display:flex;justify-content:space-between;padding:5px}.grand{font-size:18px;font-weight:700;border-top:2px solid #111}.actions{text-align:center;margin:20px}.actions button{padding:10px 20px;margin:5px;border:0;background:#111;color:#fff;border-radius:5px}@media print{.actions{display:none}body{padding:0}.wrap{max-width:none}}</style></head><body>
-  <div class="wrap"><div class="head"><div><div class="name">S R Trading</div><div class="muted">Nababbari chowmini, Addarsha cumilla.</div></div><div><div class="title">LIFTING INVOICE</div><div class="muted"><b>Invoice:</b> ${esc(l.invoiceNo)}<br><b>Date:</b> ${esc(l.date)}<br><b>Company:</b> ${esc(companyName(l.companyId))}</div></div></div>
+  <div class="wrap"><div class="head"><div><div class="name">S R Trading</div><div class="muted">Distribution &amp; Commission Agent<br>Office : Nababari chowmuny, Sadar, Cumilla. | Mobail: 01601-980370</div></div><div><div class="title">LIFTING INVOICE</div><div class="muted"><b>Invoice:</b> ${esc(l.invoiceNo)}<br><b>Date:</b> ${esc(l.date)}<br><b>Company:</b> ${esc(companyName(l.companyId))}</div></div></div>
   <table><thead><tr><th>No</th><th>Product</th><th>Code</th><th>Qty</th><th>Purchase Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="summary"><div><span>Total</span><b>${money(subtotal)}</b></div><div><span>Paid</span><b>${money(paid)}</b></div><div class="grand"><span>Baki</span><b>${money(baki)}</b></div></div>
   <div class="actions"><button onclick="window.print()">Print / Save as PDF</button><button onclick="window.close()">Close</button></div></div><script><\/script></body></html>`); w.document.close();
@@ -2009,7 +2030,8 @@ function renderSales(){
         <td>
           ${isAdmin()?`<button class="btn small" data-view-sale="${s.id}">Invoice</button>`:''}
           <button class="btn small" data-view-challan="${s.id}">চালান</button>
-          ${isAdmin()?`<button class="btn small" data-sale-edit="${s.id}" type="button">Edit</button>
+          ${isAdmin()?`<button class="btn small gold" data-sale-items-edit="${s.id}" type="button">Items Edit</button>
+          <button class="btn small" data-sale-edit="${s.id}" type="button">Edit</button>
           <button class="btn small danger" data-sale-del="${s.id}" type="button">Delete</button>`:''}
         </td>
       </tr>`).join('')}</tbody></table>` : `<div class="empty">এখনো কোনো Sales Invoice নেই।</div>`}
@@ -2027,38 +2049,40 @@ function saProductAreaHTML(){
   let prods = DB.products.filter(p=>!filterCompanyId || p.companyId===filterCompanyId);
   if(!prods.length) return `<div class="small-note">${filterCompanyId?'এই কোম্পানির কোনো Product নেই।':'কোনো Product নেই।'}</div>`;
   return `
-  <div class="cart-row">
+  <div class="cart-row sa-row">
     <select id="saProduct">${prods.map(p=>{
       const st = productStock(p.id);
       return `<option value="${p.id}" data-company="${p.companyId}" data-price="${p.sellingPrice}">${esc(p.name)} ${p.code?('('+esc(p.code)+')'):''} — Stock: ${fmt(st)}</option>`;
     }).join('')}</select>
     <input type="number" id="saQty" placeholder="Quantity" min="0" step="0.01">
+    <input type="number" id="saReturnQty" placeholder="Return Quantity" min="0" step="0.01">
     <input type="number" id="saRate" placeholder="Selling Rate" step="0.01">
-    <div></div>
     <button class="btn small gold" id="saAddBtn" type="button">+ যোগ করুন</button>
   </div>`;
 }
 function saCartAreaHTML(){
   if(!salesCart.length) return `<div class="small-note">কোনো আইটেম যোগ করা হয়নি।</div>`;
   const subtotal = salesCart.reduce((s,i)=>s+i.qty*i.rate,0);
+  const returnAmount = salesCart.reduce((s,i)=>s+(i.returnQty||0)*i.rate,0);
   const discountType = document.getElementById('saDiscountType')?.value || 'amount';
   const discountInput = Number(document.getElementById('saDiscount')?.value)||0;
   const discountAmount = discountType==='percent' ? Math.min(subtotal, subtotal*discountInput/100) : Math.min(subtotal, Math.max(0,discountInput));
-  const total = Math.max(subtotal-discountAmount,0);
+  const total = Math.max(subtotal-discountAmount-returnAmount,0);
   let profitLine = '';
   if(isAdmin()){
-    const grossProfit = salesCart.reduce((sum,i)=>{ const p=productById(i.productId); return sum + ((Number(i.rate)-Number(p?.purchasePrice||0))*Number(i.qty)); },0)-discountAmount;
+    const returnProfitLoss = salesCart.reduce((sum,i)=>{ const p=productById(i.productId); return sum + Math.max((Number(i.rate)-Number(p?.purchasePrice||0))*Number(i.returnQty||0),0); },0);
+    const grossProfit = salesCart.reduce((sum,i)=>{ const p=productById(i.productId); return sum + ((Number(i.rate)-Number(p?.purchasePrice||0))*Number(i.qty)); },0)-discountAmount-returnProfitLoss;
     const commission = Number(document.getElementById('saCommission')?.value)||0;
     const netProfit = grossProfit-commission;
     const netProfitMargin = total ? (netProfit/total*100) : 0;
     profitLine = ` | Gross Profit: ${money(grossProfit)} | Net Profit: ${money(netProfit)} | Net Profit Margin: ${netProfitMargin.toFixed(2)}%`;
   }
-  return `<div class="table-wrap"><table><thead><tr><th>কোম্পানি</th><th>Product</th><th>Qty</th><th>Rate</th><th>Total</th><th></th></tr></thead>
+  return `<div class="table-wrap"><table><thead><tr><th>কোম্পানি</th><th>Product</th><th>Qty</th><th>Return Qty</th><th>Net Qty</th><th>Rate</th><th>Value</th><th></th></tr></thead>
   <tbody>${salesCart.map((it,idx)=>`<tr>
-    <td>${esc(companyName(it.companyId))}</td><td>${esc(it.name)}</td><td>${fmt(it.qty)}</td><td>${money(it.rate)}</td><td>${money(it.qty*it.rate)}</td>
+    <td>${esc(companyName(it.companyId))}</td><td>${esc(it.name)}</td><td>${fmt(it.qty)}</td><td>${fmt(it.returnQty||0)}</td><td><b>${fmt(Math.max(it.qty-(it.returnQty||0),0))}</b></td><td>${money(it.rate)}</td><td>${money(Math.max(it.qty-(it.returnQty||0),0)*it.rate)}</td>
     <td><button class="close-x" data-scart-del="${idx}" type="button">✕</button></td>
   </tr>`).join('')}</tbody></table></div>
-  <div class="cart-total">Subtotal: ${money(subtotal)} | Discount: ${money(discountAmount)} | Net Total: ${money(total)}${profitLine} | মোট Product: ${salesCart.length} টি | কোম্পানি: ${[...new Set(salesCart.map(i=>i.companyId))].map(companyName).join(', ')}</div>`;
+  <div class="cart-total">Subtotal (Return বাদে): ${money(Math.max(subtotal-returnAmount,0))} | Return (বাদ গেছে): ${money(returnAmount)} | Discount: ${money(discountAmount)} | Net Total: ${money(total)}${profitLine} | মোট Product: ${salesCart.length} টি | কোম্পানি: ${[...new Set(salesCart.map(i=>i.companyId))].map(companyName).join(', ')}</div>`;
 }
 function afterSales(){
   // Both admin and non-admin users get the create-challan form (see renderSales) —
@@ -2083,15 +2107,18 @@ function afterSales(){
       const qty = Number(document.getElementById('saQty').value);
       const rate = Number(document.getElementById('saRate').value);
       if(!sel.value || !qty || qty<=0){ alert('Product এবং সঠিক Quantity দিন।'); return; }
+      const retQty = Number(document.getElementById('saReturnQty').value)||0;
+      if(retQty<0 || retQty>qty){ alert('Return Quantity ঋণাত্মক বা মোট Quantity-র চেয়ে বেশি হতে পারবে না।'); return; }
       const available = productStock(sel.value);
-      const alreadyInCart = salesCart.filter(i=>i.productId===sel.value).reduce((s,i)=>s+i.qty,0);
-      if(qty + alreadyInCart > available){
+      // ফেরত আসা পরিমাণ স্টক থেকে বের হয় না, তাই শুধু (Qty − Return) ধরা হচ্ছে।
+      const alreadyInCart = salesCart.filter(i=>i.productId===sel.value).reduce((s,i)=>s+(i.qty-(i.returnQty||0)),0);
+      if((qty-retQty) + alreadyInCart > available){
         if(!confirm(`সতর্কতা: বর্তমান Stock (${fmt(available)}) এর চেয়ে বেশি বিক্রি করছেন। চালিয়ে যাবেন?`)) return;
       }
       const opt = sel.options[sel.selectedIndex];
-      salesCart.push({productId:sel.value, companyId:opt.dataset.company, name:opt.textContent.split(' — Stock')[0], qty, rate: rate || Number(opt.dataset.price)||0});
+      salesCart.push({productId:sel.value, companyId:opt.dataset.company, name:opt.textContent.split(' — Stock')[0], qty, returnQty:retQty, rate: rate || Number(opt.dataset.price)||0});
       refreshCart();
-      document.getElementById('saQty').value=''; document.getElementById('saRate').value='';
+      document.getElementById('saQty').value=''; document.getElementById('saReturnQty').value=''; document.getElementById('saRate').value='';
     });
   }
   companyFilter.addEventListener('change', refreshProdArea);
@@ -2140,11 +2167,13 @@ function afterSales(){
     }
     if(!salesCart.length){ alert('কমপক্ষে একটি Product যোগ করুন।'); return; }
     const subtotal = salesCart.reduce((s,i)=>s+i.qty*i.rate,0);
+    const returnItems = salesCart.filter(i=>(i.returnQty||0)>0);
+    const returnAmount = returnItems.reduce((s,i)=>s+i.returnQty*i.rate,0);
     const discountType = document.getElementById('saDiscountType').value || 'amount';
     const discountInput = Number(document.getElementById('saDiscount').value)||0;
     if(discountInput<0){ alert('সঠিক Discount দিন।'); return; }
     const discountAmount = discountType==='percent' ? Math.min(subtotal, subtotal*discountInput/100) : Math.min(subtotal, discountInput);
-    const total = Math.max(subtotal-discountAmount,0);
+    const total = Math.max(subtotal-discountAmount-returnAmount,0);
     const commission = Number(document.getElementById('saCommission')?.value)||0;
     if(commission > total){ alert('Commission Discount-এর পরের মোট Invoice-এর চেয়ে বেশি হতে পারবে না।'); return; }
     const paid = Number(document.getElementById('saPaid').value)||0;
@@ -2166,6 +2195,16 @@ function afterSales(){
       subtotal, discountType, discountInput, discountAmount, total, paid, baki, commission, grossProfit, netProfit: grossProfit-commission, margin: total?((grossProfit-commission)/total*100):0
     };
     DB.sales.push(sale);
+    // Sales sheet-এ দেওয়া Return Quantity একটি সাধারণ Sales Return হিসেবে এই Invoice-এর সাথে যুক্ত হয়
+    // (Invoice Total কমে, ফেরত পণ্য Stock-এ ফিরে আসে, Sales Return তালিকায় দেখা যায়)।
+    if(returnItems.length){
+      DB.salesReturns.push({
+        id:uid('sr'), date:sale.date, salesId:sale.id, invoiceNo:sale.invoiceNo,
+        customerName:sale.customerName, customerPhone:sale.customerPhone,
+        items: returnItems.map(i=>({productId:i.productId, qty:i.returnQty, rate:i.rate, amount:i.returnQty*i.rate})),
+        total: returnAmount
+      });
+    }
     // Apply the single source of truth for all profit/total calculations.
     recalcSale(sale);
     if(paid>0) addCashbook('in', paid, `Sales Collection - ${invoiceNo}`, 'sales');
@@ -2181,10 +2220,12 @@ function afterSales(){
 
   if(document.getElementById('saSaveInvoiceBtn')) document.getElementById('saSaveInvoiceBtn').addEventListener('click',()=>saveSaleAndOpen('invoice'));
   document.querySelectorAll('[data-view-sale]').forEach(b=>b.addEventListener('click',()=>openSaleInvoice(b.dataset.viewSale,true)));
+  document.querySelectorAll('[data-sale-items-edit]').forEach(b=>b.addEventListener('click',()=>openSaleItemsEditor(b.dataset.saleItemsEdit)));
 
   document.querySelectorAll('[data-sale-del]').forEach(btn=>btn.addEventListener('click', ()=>{
     const id = btn.dataset.saleDel; const sale = DB.sales.find(x=>x.id===id); if(!sale) return;
     if(DB.salesReturns.some(r=>r.salesId===id)){ alert('এই Sales Invoice-এর সাথে Sales Return যুক্ত আছে। আগে Return মুছে দিন, তারপর Invoice Delete করুন।'); return; }
+    if((DB.dues||[]).some(d=>d.salesId===id)){ alert('এই Sales Invoice-এর সাথে Due যুক্ত আছে। আগে Due Sheet থেকে Due (ও Payment) মুছে দিন, তারপর Invoice Delete করুন।'); return; }
     if(!confirm(`Sales Invoice ${sale.invoiceNo} মুছে ফেলবেন?`)) return;
     DB.cashbook = DB.cashbook.filter(c=>!(c.source==='sales' && String(c.note||'').includes(sale.invoiceNo)));
     DB.sales = DB.sales.filter(x=>x.id!==id); saveDB(); toast(`Sales Invoice ${sale.invoiceNo} মুছে ফেলা হয়েছে`); render();
@@ -2217,6 +2258,113 @@ function afterSales(){
     saveDB(); toast(`Sales Invoice ${sale.invoiceNo} আপডেট হয়েছে`); render();
   }));
 }
+
+/* ---------- সংরক্ষিত Invoice-এর Qty / Return Qty / Rate Edit ---------- */
+function openSaleItemsEditor(saleId){
+  const sale = DB.sales.find(x=>x.id===saleId); if(!sale) return;
+  const linked = linkedSalesReturns(sale);
+  const retQtyOf = pid => linked.reduce((sum,r)=>sum+(r.items||[]).filter(x=>x.productId===pid).reduce((q,x)=>q+Number(x.qty||0),0),0);
+  const seen = {};
+  const firstIdx = {};
+  sale.items.forEach((it,i)=>{ if(firstIdx[it.productId]===undefined) firstIdx[it.productId]=i; });
+
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(10,20,32,.55);z-index:200;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px;';
+  ov.innerHTML = `<div class="panel" style="max-width:780px;width:100%;margin:auto;">
+    <div class="panel-head"><h3>Invoice ${esc(sale.invoiceNo)} — Qty / Return / Rate Edit</h3></div>
+    <div class="panel-body">
+      <div class="table-wrap"><table><thead><tr><th>Product</th><th>Qty</th><th>Return Qty</th><th>Rate</th></tr></thead><tbody>
+      ${sale.items.map((it,i)=>{
+        const p = productById(it.productId);
+        const isFirst = firstIdx[it.productId]===i;
+        return `<tr>
+          <td>${esc(p?p.name:it.productId)}</td>
+          <td><input type="number" min="0" step="0.01" data-f="qty" data-i="${i}" value="${Number(it.qty)}" style="width:100%;min-width:70px"></td>
+          <td>${isFirst
+            ? `<input type="number" min="0" step="0.01" data-f="ret" data-i="${i}" value="${retQtyOf(it.productId)}" style="width:100%;min-width:70px">`
+            : '<span class="small-note">— (একই Product আগের সারিতে)</span>'}</td>
+          <td><input type="number" min="0" step="0.01" data-f="rate" data-i="${i}" value="${Number(it.rate)}" style="width:100%;min-width:70px"></td>
+        </tr>`;
+      }).join('')}
+      </tbody></table></div>
+      <div class="small-note" style="margin-top:10px;">সংরক্ষণ করলে Invoice Total, Profit, Stock ও Sales Return নতুন মান অনুযায়ী আবার হিসাব হবে। Paid, Discount, Commission ও Damage আগের মতোই থাকবে।</div>
+      <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end;">
+        <button class="btn" type="button" id="siCancel">বাতিল</button>
+        <button class="btn gold" type="button" id="siSave">সংরক্ষণ করুন</button>
+      </div>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const close = ()=>ov.remove();
+  ov.querySelector('#siCancel').addEventListener('click', close);
+
+  ov.querySelector('#siSave').addEventListener('click', ()=>{
+    const val = (f,i)=>{ const el=ov.querySelector(`[data-f="${f}"][data-i="${i}"]`); return el? Number(el.value) : NaN; };
+    const newItems = [];
+    for(let i=0;i<sale.items.length;i++){
+      const qty = val('qty',i), rate = val('rate',i);
+      if(!isFinite(qty) || qty<=0){ alert('প্রতিটি Product-এর Quantity ০-এর চেয়ে বেশি হতে হবে।'); return; }
+      if(!isFinite(rate) || rate<0){ alert('সঠিক Rate দিন।'); return; }
+      newItems.push({...sale.items[i], qty, rate, amount:qty*rate});
+    }
+    // Product অনুযায়ী Return Qty ও মোট Qty
+    const plan = {};   // productId -> {oldQty,newQty,oldRet,newRet,newRate,changed}
+    for(const pid of Object.keys(firstIdx)){
+      const i = firstIdx[pid];
+      const oldQty = sale.items.filter(x=>x.productId===pid).reduce((a,x)=>a+Number(x.qty),0);
+      const newQty = newItems.filter(x=>x.productId===pid).reduce((a,x)=>a+x.qty,0);
+      const oldRet = retQtyOf(pid);
+      const newRet = val('ret',i);
+      if(!isFinite(newRet) || newRet<0){ alert('সঠিক Return Quantity দিন।'); return; }
+      if(newRet>newQty){ alert('Return Quantity মোট Quantity-র চেয়ে বেশি হতে পারবে না।'); return; }
+      const newRate = newItems[i].rate, oldRate = Number(sale.items[i].rate);
+      plan[pid] = {oldQty,newQty,oldRet,newRet,newRate, changed: newRet!==oldRet || newRate!==oldRate};
+    }
+    // Stock সতর্কতা: নেট বের হওয়া পরিমাণ বাড়লে
+    for(const pid of Object.keys(plan)){
+      const pl = plan[pid];
+      const extra = (pl.newQty-pl.newRet) - (pl.oldQty-pl.oldRet);
+      if(extra>0 && extra > productStock(pid)){
+        const p = productById(pid);
+        if(!confirm(`সতর্কতা: ${p?p.name:pid} — বর্তমান Stock (${fmt(productStock(pid))}) এর চেয়ে বেশি বিক্রি হচ্ছে। চালিয়ে যাবেন?`)) return;
+      }
+    }
+    // নতুন Subtotal / Discount / Return দিয়ে আগেই Total যাচাই (Paid ও Commission-এর সীমা)
+    const subtotal = newItems.reduce((a,x)=>a+x.qty*x.rate,0);
+    const di = Number(sale.discountInput ?? sale.discountAmount ?? 0);
+    const discountAmount = sale.discountType==='percent' ? Math.min(subtotal, subtotal*di/100) : Math.min(subtotal, Math.max(0,di));
+    let returnTotal = 0;
+    linked.forEach(r=>(r.items||[]).forEach(x=>{ if(!plan[x.productId]?.changed) returnTotal += Number(x.amount!=null?x.amount:(Number(x.qty||0)*Number(x.rate||0))); }));
+    Object.values(plan).forEach(pl=>{ if(pl.changed) returnTotal += pl.newRet*pl.newRate; });
+    const damageTotal = (DB.damages||[]).filter(d=>d.salesId===sale.id).reduce((a,d)=>a+Number(d.total||0),0);
+    const dueTotal = (DB.dues||[]).filter(d=>d.salesId===sale.id).reduce((a,d)=>a+Number(d.amount||0),0);
+    const newTotal = Math.max(subtotal-discountAmount-damageTotal-returnTotal-dueTotal,0);
+    if(Number(sale.paid||0) > newTotal+0.0001){ alert(`নতুন Net Total (${money(newTotal)}) এই Invoice-এর Paid (${money(sale.paid)}) এর চেয়ে কম হয়ে যাচ্ছে। আগে Edit বাটন থেকে Paid ঠিক করুন।`); return; }
+    if(Number(sale.commission||0) > newTotal+0.0001){ alert('Commission নতুন Net Total-এর চেয়ে বেশি হয়ে যাচ্ছে।'); return; }
+
+    // ---- সব ঠিক আছে, এখন প্রয়োগ ----
+    sale.items = newItems;
+    sale.subtotal = subtotal;
+    sale.discountAmount = discountAmount;
+    // যেসব Product-এর Return/Rate বদলেছে, তাদের পুরনো Return লাইন সরিয়ে নতুন একটি লাইন বসানো হচ্ছে।
+    linked.forEach(r=>{ r.items = (r.items||[]).filter(x=>!plan[x.productId]?.changed); });
+    let target = linked.find(r=>(r.items||[]).length) || linked[0];
+    Object.keys(plan).forEach(pid=>{
+      const pl = plan[pid];
+      if(!pl.changed || pl.newRet<=0) return;
+      if(!target){
+        target = {id:uid('sr'), date:sale.date, salesId:sale.id, invoiceNo:sale.invoiceNo, customerName:sale.customerName, customerPhone:sale.customerPhone, items:[], total:0};
+        DB.salesReturns.push(target); linked.push(target);
+      }
+      target.items.push({productId:pid, qty:pl.newRet, rate:pl.newRate, amount:pl.newRet*pl.newRate});
+    });
+    const emptyIds = new Set(linked.filter(r=>!(r.items||[]).length).map(r=>r.id));
+    linked.forEach(r=>{ r.total = (r.items||[]).reduce((a,x)=>a+Number(x.amount!=null?x.amount:(Number(x.qty||0)*Number(x.rate||0))),0); });
+    if(emptyIds.size) DB.salesReturns = DB.salesReturns.filter(r=>!emptyIds.has(r.id));
+    recalcSale(sale);
+    saveDB(); close(); toast(`Invoice ${sale.invoiceNo} আপডেট হয়েছে`); render();
+  });
+}
+
 function openSaleInvoice(saleId, showProfit=true){
   // Non-admin users can only open a Delivery Challan.
   if(!isAdmin()) showProfit = false;
@@ -2225,12 +2373,29 @@ function openSaleInvoice(saleId, showProfit=true){
   // use the same corrected formula, including linked Damage entries.
   recalcSale(sale);
   saveDB();
+  const retByProduct = {}, retValByProduct = {};
+  linkedSalesReturns(sale).forEach(r=>(r.items||[]).forEach(x=>{
+    retByProduct[x.productId]=(retByProduct[x.productId]||0)+Number(x.qty||0);
+    retValByProduct[x.productId]=(retValByProduct[x.productId]||0)+Number(x.amount!=null ? x.amount : (Number(x.qty||0)*Number(x.rate||0)));
+  }));
+  const retLeft = Object.assign({}, retByProduct);
+  let netLineTotal = 0;
   const rows = sale.items.map((it,i)=>{
     const p=productById(it.productId);
-    const purchase = Number(p?.purchasePrice||0); const rawProfit = (Number(it.rate)-purchase)*Number(it.qty); const lineMargin = it.amount ? (rawProfit/Number(it.amount)*100) : 0;
+    // Return Qty প্রতিটি লাইনে ভাগ হয়ে বসে; Net Qty = Qty − Return Qty; Value = Net Qty-র মূল্য
+    const q = Number(it.qty||0);
+    const retQty = Math.min(q, retLeft[it.productId]||0);
+    retLeft[it.productId] = (retLeft[it.productId]||0) - retQty;
+    const avgRetRate = retByProduct[it.productId]>0 ? (retValByProduct[it.productId]||0)/retByProduct[it.productId] : 0;
+    const retVal = retQty*avgRetRate;
+    const retCell = retQty>0 ? fmt(retQty) : '—';
+    const netQty = q - retQty;
+    const lineAmount = Math.max(Number(it.amount||0) - retVal, 0);
+    netLineTotal += lineAmount;
+    const purchase = Number(p?.purchasePrice||0); const rawProfit = (Number(it.rate)-purchase)*Math.max(Number(it.qty)-retQty,0); const lineMargin = lineAmount ? (rawProfit/lineAmount*100) : 0;
     return showProfit
-      ? `<tr><td>${i+1}</td><td>${esc(p?.name||'—')}</td><td>${esc(p?.code||'—')}</td><td>${fmt(it.qty)}</td><td>${money(purchase)}</td><td>${money(it.rate)}</td><td>${money(it.amount)}</td><td>${money(rawProfit)}</td><td>${lineMargin.toFixed(2)}%</td></tr>`
-      : `<tr><td>${i+1}</td><td>${esc(p?.name||'—')}</td><td>${esc(p?.code||'—')}</td><td>${fmt(it.qty)}</td><td>${money(it.rate)}</td><td>${money(it.amount)}</td></tr>`;
+      ? `<tr><td>${i+1}</td><td>${esc(p?.name||'—')}</td><td>${esc(p?.code||'—')}</td><td>${fmt(it.qty)}</td><td>${retCell}</td><td><b>${fmt(netQty)}</b></td><td>${money(purchase)}</td><td>${money(it.rate)}</td><td>${money(lineAmount)}</td><td>${money(rawProfit)}</td><td>${lineMargin.toFixed(2)}%</td></tr>`
+      : `<tr><td>${i+1}</td><td>${esc(p?.name||'—')}</td><td>${esc(p?.code||'—')}</td><td>${fmt(it.qty)}</td><td>${retCell}</td><td><b>${fmt(netQty)}</b></td><td>${money(it.rate)}</td><td>${money(lineAmount)}</td></tr>`;
   }).join('');
   const subtotal = Number(sale.subtotal ?? sale.total ?? 0);
   const discountAmount = Number(sale.discountAmount ?? 0);
@@ -2238,15 +2403,16 @@ function openSaleInvoice(saleId, showProfit=true){
   const win = window.open('', '_blank', 'width=900,height=800');
   if(!win){ alert('Popup blocked হয়েছে। Browser-এ popup allow করুন।'); return; }
   win.document.write(`<!doctype html><html lang="bn"><head><meta charset="UTF-8"><title>${esc(sale.invoiceNo)} - ${showProfit?'Invoice':'Challan'}</title>
-  <style>body{font-family:Arial,'Noto Sans Bengali',sans-serif;margin:0;padding:28px;color:#111}.invoice{max-width:850px;margin:auto}.head{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:14px}.business-head{display:flex;justify-content:space-between;align-items:center;text-align:left;border-bottom:1px solid #111;padding-bottom:12px;margin-bottom:14px;font-size:14px;line-height:1.6}.business-name{font-size:25px;font-weight:700}.simple-logo{width:72px;height:72px;border:3px solid #111;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;line-height:1;font-size:16px;box-sizing:border-box}.simple-logo small{font-size:9px;margin-top:4px;font-weight:600}.title{font-size:24px;font-weight:700}.muted{color:#666;font-size:13px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #bbb;padding:8px;text-align:right;font-size:13px}th{background:#f1f1f1}.left{text-align:left}.summary{margin-left:auto;width:320px;margin-top:16px}.summary div{display:flex;justify-content:space-between;padding:5px}.grand{font-size:18px;font-weight:700;border-top:2px solid #111}.actions{text-align:center;margin:20px}.actions button{padding:10px 20px;margin:5px;border:0;background:#111;color:#fff;border-radius:5px}@media print{.actions{display:none}body{padding:0}.invoice{max-width:none}}</style></head><body>
-  <div class="invoice"><div class="business-head"><div><div class="business-name">S R Trading</div><div>Nababbari chowmini, Addarsha cumilla.</div></div><div class="simple-logo"><span>SRT</span><small>TRADING</small></div></div><div class="head"><div><div class="title">${showProfit?'SALES INVOICE':'DELIVERY CHALLAN'}</div><div class="muted">Distributor Management System</div></div><div><b>Invoice:</b> ${esc(sale.invoiceNo)}<br><b>Date:</b> ${esc(sale.date)}</div></div>
+  <style>body{font-family:Arial,'Noto Sans Bengali',sans-serif;margin:0;padding:28px;color:#111}.invoice{max-width:850px;margin:auto}.head{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:6px}.business-head{display:flex;align-items:center;gap:10px;border-top:4px solid #111;border-bottom:1px solid #111;padding:5px 2px;margin-bottom:8px;line-height:1.25}.bh-text{flex:1;text-align:center}.business-name{font-size:24px;font-weight:800;letter-spacing:.6px;line-height:1.1}.bh-tag{font-size:12px;font-weight:700;letter-spacing:.8px;margin-top:2px}.bh-info{font-size:11.5px;margin-top:2px}.simple-logo{width:44px;height:44px;border:2px solid #111;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;line-height:1;font-size:12px;box-sizing:border-box;flex:none}.simple-logo small{font-size:6px;margin-top:2px;font-weight:600}.bh-space{width:44px;flex:none}.title{font-size:24px;font-weight:700}.muted{color:#666;font-size:13px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #bbb;padding:2px 5px;line-height:1.2;text-align:right;font-size:13px}th{background:#f1f1f1}.left{text-align:left}.summary{margin-left:auto;width:320px;margin-top:16px}.summary div{display:flex;justify-content:space-between;padding:5px}.grand{font-size:18px;font-weight:700;border-top:2px solid #111}.actions{text-align:center;margin:20px}.actions button{padding:10px 20px;margin:5px;border:0;background:#111;color:#fff;border-radius:5px}@media print{.actions{display:none}body{padding:0}.invoice{max-width:none}}</style></head><body>
+  <div class="invoice"><div class="business-head"><div class="simple-logo"><span>SRT</span><small>TRADING</small></div><div class="bh-text"><div class="business-name">S R Trading</div><div class="bh-tag">Distribution &amp; Commission Agent</div><div class="bh-info">Office : Nababari chowmuny, Sadar, Cumilla. &nbsp;|&nbsp; Mobail: 01601-980370</div></div><div class="bh-space"></div></div><div class="head"><div><div class="title">${showProfit?'SALES INVOICE':'DELIVERY CHALLAN'}</div><div class="muted">Distributor Management System</div></div><div><b>Invoice:</b> ${esc(sale.invoiceNo)}<br><b>Date:</b> ${esc(sale.date)}</div></div>
   <p>${sale.areaId?`<b>এরিয়া:</b> ${esc((DB.areas.find(a=>a.id===sale.areaId)||{}).name||'—')} | `:''}<b>Customer:</b> ${esc(sale.customerName)} ${sale.customerPhone?` | <b>Phone:</b> ${esc(sale.customerPhone)}`:''}<br>${sale.deliveryMan?`<b>Delivery Man:</b> ${esc(sale.deliveryMan)}`:''}</p>
-  <table><thead><tr>${showProfit?'<th>No</th><th>Product</th><th>Code</th><th>Qty</th><th>Purchase</th><th>Sale Rate</th><th>Amount</th><th>Profit</th><th>Margin</th>':'<th>No</th><th>Product</th><th>Code</th><th>Qty</th><th>Sale Rate</th><th>Amount</th>'}</tr></thead><tbody>${rows}${Number(sale.damageAmount||0)>0 ? (()=> {
+  <table><thead><tr>${showProfit?'<th>No</th><th>Product</th><th>Code</th><th>Qty</th><th>Return Qty</th><th>Net Qty</th><th>Purchase</th><th>Sale Rate</th><th>Value</th><th>Profit</th><th>Margin</th>':'<th>No</th><th>Product</th><th>Code</th><th>Qty</th><th>Return Qty</th><th>Net Qty</th><th>Sale Rate</th><th>Value</th>'}</tr></thead><tbody>${rows}${Number(sale.damageAmount||0)>0 ? (()=> {
       const damageRows=(DB.damages||[]).filter(d=>d.salesId===sale.id);
-      return damageRows.map(d=>`<tr style="background:#fff2f0"><td>⚠️</td><td><b>DAMAGE</b> — ${esc(productById(d.productId)?.name||'—')}</td><td>${esc(productById(d.productId)?.code||'')}</td><td>${fmt(d.qty)}</td>${showProfit?`<td>${money(d.rate)}</td><td>${money(d.total)}</td><td colspan="2">Damage</td>`:`<td>${money(d.rate)}</td><td>${money(d.total)}</td>`}</tr>`).join('');
+      return damageRows.map(d=>`<tr style="background:#fff2f0"><td>⚠️</td><td><b>DAMAGE</b> — ${esc(productById(d.productId)?.name||'—')}</td><td>${esc(productById(d.productId)?.code||'')}</td><td>${fmt(d.qty)}</td><td></td><td></td>${showProfit?`<td></td><td>${money(d.rate)}</td><td>${money(d.total)}</td><td colspan="2">Damage</td>`:`<td>${money(d.rate)}</td><td>${money(d.total)}</td>`}</tr>`).join('');
     })() : ''}</tbody></table>
   ${Number(sale.damageAmount||0)>0?`<div style="margin-top:10px;padding:8px 10px;border:1px solid #e7c9c4;background:#fdf1ef;"><b>⚠️ Damage:</b> ${money(sale.damageAmount)} — Invoice total adjusted after damage.</div>`:""}
-  <div class="summary"><div><span>Subtotal</span><b>${money(subtotal)}</b></div><div><span>Discount</span><b>${money(discountAmount)}</b></div><div><span>Damage</span><b>${money(sale.damageAmount??0)}</b></div><div><span>Sales Return</span><b>${money(sale.returnAmount??0)}</b></div><div><span>Net Sales After Return</span><b>${money(sale.total)}</b></div>${showProfit?`<div><span>Gross Profit</span><b>${money(sale.grossProfit??0)}</b></div><div><span>Gross Profit Margin</span><b>${Number(sale.grossMargin??(sale.total?((sale.grossProfit??0)/sale.total*100):0)).toFixed(2)}%</b></div><div><span>Commission</span><b>${money(sale.commission??0)}</b></div><div><span>Net Profit</span><b>${money(sale.netProfit??0)}</b></div><div><span>Net Profit Margin</span><b>${Number(sale.netMargin??(sale.margin??(sale.total?((sale.netProfit??0)/sale.total*100):0))).toFixed(2)}%</b></div>`:''}<div><span>Paid</span><b>${money(sale.paid)}</b></div><div class="grand"><span>Baki</span><b>${money(sale.baki)}</b></div></div>
+  ${Number(sale.dueAmount||0)>0?`<div style="margin-top:10px;padding:8px 10px;border:1px solid #d9d2a8;background:#fbf8e8;"><b>💸 Due (বাকি):</b> ${money(sale.dueAmount)} — ${(DB.dues||[]).filter(d=>d.salesId===sale.id).map(d=>`${esc(d.shopName)}: ${money(d.amount)}${dueCollected(d)>0?` (আদায় ${money(dueCollected(d))}, বাকি ${money(dueRemaining(d))})`:''}${d.note?' ('+esc(d.note)+')':''}`).join(' | ')}</div>`:''}
+  <div class="summary"><div><span>Subtotal (Return বাদে)</span><b>${money(Math.max(subtotal-Number(sale.returnAmount||0),0))}</b></div><div><span>Discount</span><b>${money(discountAmount)}</b></div><div><span>Damage</span><b>${money(sale.damageAmount??0)}</b></div><div><span>Due (বাকি)</span><b>${money(sale.dueAmount??0)}</b></div><div><span>Sales Return (Amount-এ বাদ গেছে)</span><b>${money(sale.returnAmount??0)}</b></div><div><span>Net Sales After Return</span><b>${money(sale.total)}</b></div>${showProfit?`<div><span>Gross Profit</span><b>${money(sale.grossProfit??0)}</b></div><div><span>Gross Profit Margin</span><b>${Number(sale.grossMargin??(sale.total?((sale.grossProfit??0)/sale.total*100):0)).toFixed(2)}%</b></div><div><span>Commission</span><b>${money(sale.commission??0)}</b></div><div><span>Net Profit</span><b>${money(sale.netProfit??0)}</b></div><div><span>Net Profit Margin</span><b>${Number(sale.netMargin??(sale.margin??(sale.total?((sale.netProfit??0)/sale.total*100):0))).toFixed(2)}%</b></div>`:''}<div><span>Paid</span><b>${money(sale.paid)}</b></div><div class="grand"><span>Baki</span><b>${money(sale.baki)}</b></div></div>
   ${(()=>{const pays=(DB.customerPayments||[]).filter(x=>x.salesId===sale.id).sort((a,b)=>String(a.date).localeCompare(String(b.date))); return pays.length?`<div style="margin-top:24px"><h3 style="margin:0 0 8px">📒 এই Invoice-এর Baki/Collection তালিকা</h3><table><thead><tr><th class="left">তারিখ</th><th class="left">Invoice</th><th class="left">নোট</th><th>Collection</th><th>অবশিষ্ট Baki</th></tr></thead><tbody>${pays.map((x,i)=>{let run=0; const prior=pays.slice(0,i).reduce((a,z)=>a+Number(z.amount||0),0); const remaining=Math.max(Number(sale.total||0)-Number(sale.paid||0)+0,0); return `<tr><td class="left">${esc(x.date)}</td><td class="left">${esc(x.invoiceNo||sale.invoiceNo)}</td><td class="left">${esc(x.note||'—')}</td><td>${money(x.amount)}</td><td>${money(Math.max(Number(sale.total||0)-prior-Number(x.amount||0),0))}</td></tr>`}).join('')}</tbody></table></div>`:`<div style="margin-top:24px;padding:10px;border:1px solid #ccc"><b>📒 এই Invoice-এর Baki/Collection তালিকা:</b> এখনো কোনো আলাদা Collection Entry নেই।</div>`})()}
   <div class="actions"><button onclick="window.print()">Print / Save as PDF</button><button onclick="window.close()">Close</button></div></div></body></html>`);
   win.document.close();
@@ -2486,7 +2652,11 @@ function openCustomerStatement(name, phone, fromDate='', toDate=''){
     .filter(s=>customerKey(s.customerName, s.customerPhone)===key && inRange(s.date))
     .sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   const returns = (DB.salesReturns||[])
-    .filter(r=>customerKey(r.customerName, r.customerPhone)===key && inRange(r.date));
+    .filter(r=>{
+      const ls = returnLinkedSale(r);
+      const rk = ls ? customerKey(ls.customerName, ls.customerPhone) : customerKey(r.customerName, r.customerPhone);
+      return rk===key && inRange(r.date);
+    });
   const unlinkedPayments = (DB.customerPayments||[])
     .filter(p=>!p.salesId && customerKey(p.customerName, p.customerPhone)===key && inRange(p.date));
   const linkedPayments = (DB.customerPayments||[])
@@ -2494,7 +2664,8 @@ function openCustomerStatement(name, phone, fromDate='', toDate=''){
 
   const entries = [];
   sales.forEach(s=>{
-    entries.push({date:s.date, particulars:`বিক্রয় চালান ${s.invoiceNo}`, debit:Number(s.total||0), credit:0});
+    const saleReturnAmt = linkedSalesReturns(s).reduce((sum,r)=>sum+salesReturnTotal(r),0);
+    entries.push({date:s.date, particulars:`বিক্রয় চালান ${s.invoiceNo}`, debit:Number(s.total||0)+saleReturnAmt, credit:0});
     // Direct Paid is part of the sale-date entry. Payments already recorded as
     // customerPayments are not counted twice.
     const allLinkedForThisSale = (DB.customerPayments||[])
@@ -2510,7 +2681,7 @@ function openCustomerStatement(name, phone, fromDate='', toDate=''){
     entries.push({date:p.date, particulars:`Collection${p.note?' ('+p.note+')':''}`, debit:0, credit:Number(p.amount||0)});
   });
   returns.forEach(r=>{
-    entries.push({date:r.date, particulars:`Sales Return — Invoice ${r.invoiceNo||''}`, debit:0, credit:Number(r.total||0)});
+    entries.push({date:r.date, particulars:`Sales Return — Invoice ${r.invoiceNo||''}`, debit:0, credit:salesReturnTotal(r)});
   });
   entries.sort((a,b)=> String(a.date).localeCompare(String(b.date)));
 
@@ -2529,9 +2700,9 @@ function openCustomerStatement(name, phone, fromDate='', toDate=''){
   const win = window.open('', '_blank', 'width=950,height=800');
   if(!win){ alert('Popup blocked হয়েছে। Browser-এ popup allow করুন।'); return; }
   win.document.write(`<!doctype html><html lang="bn"><head><meta charset="UTF-8"><title>Customer Statement - ${esc(name)}</title>
-  <style>body{font-family:Arial,'Noto Sans Bengali',sans-serif;margin:0;padding:28px;color:#111}.wrap{max-width:900px;margin:auto}.business-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #111;padding-bottom:12px;margin-bottom:14px;font-size:14px;line-height:1.6}.business-name{font-size:25px;font-weight:700}.simple-logo{width:72px;height:72px;border:3px solid #111;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;line-height:1;font-size:16px;box-sizing:border-box}.simple-logo small{font-size:9px;margin-top:4px;font-weight:600}.title{font-size:22px;font-weight:700;text-align:center;margin:6px 0 2px}.muted{color:#666;font-size:13px;text-align:center;margin-bottom:14px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #bbb;padding:8px;text-align:right;font-size:13px}th{background:#f1f1f1}.left{text-align:left}.summary{margin-left:auto;width:340px;margin-top:16px}.summary div{display:flex;justify-content:space-between;padding:5px}.grand{font-size:18px;font-weight:700;border-top:2px solid #111}.actions{text-align:center;margin:20px}.actions button{padding:10px 20px;margin:5px;border:0;background:#111;color:#fff;border-radius:5px}@media print{.actions{display:none}body{padding:0}.wrap{max-width:none}}</style></head><body>
+  <style>body{font-family:Arial,'Noto Sans Bengali',sans-serif;margin:0;padding:28px;color:#111}.wrap{max-width:900px;margin:auto}.business-head{display:flex;align-items:center;gap:10px;border-top:4px solid #111;border-bottom:1px solid #111;padding:5px 2px;margin-bottom:8px;line-height:1.25}.bh-text{flex:1;text-align:center}.business-name{font-size:24px;font-weight:800;letter-spacing:.6px;line-height:1.1}.bh-tag{font-size:12px;font-weight:700;letter-spacing:.8px;margin-top:2px}.bh-info{font-size:11.5px;margin-top:2px}.simple-logo{width:44px;height:44px;border:2px solid #111;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;line-height:1;font-size:12px;box-sizing:border-box;flex:none}.simple-logo small{font-size:6px;margin-top:2px;font-weight:600}.bh-space{width:44px;flex:none}.title{font-size:22px;font-weight:700;text-align:center;margin:6px 0 2px}.muted{color:#666;font-size:13px;text-align:center;margin-bottom:14px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #bbb;padding:8px;text-align:right;font-size:13px}th{background:#f1f1f1}.left{text-align:left}.summary{margin-left:auto;width:340px;margin-top:16px}.summary div{display:flex;justify-content:space-between;padding:5px}.grand{font-size:18px;font-weight:700;border-top:2px solid #111}.actions{text-align:center;margin:20px}.actions button{padding:10px 20px;margin:5px;border:0;background:#111;color:#fff;border-radius:5px}@media print{.actions{display:none}body{padding:0}.wrap{max-width:none}}</style></head><body>
   <div class="wrap">
-    <div class="business-head"><div><div class="business-name">S R Trading</div><div>Nababbari chowmini, Addarsha cumilla.</div></div><div class="simple-logo"><span>SRT</span><small>TRADING</small></div></div>
+    <div class="business-head"><div class="simple-logo"><span>SRT</span><small>TRADING</small></div><div class="bh-text"><div class="business-name">S R Trading</div><div class="bh-tag">Distribution &amp; Commission Agent</div><div class="bh-info">Office : Nababari chowmuny, Sadar, Cumilla. &nbsp;|&nbsp; Mobail: 01601-980370</div></div><div class="bh-space"></div></div>
     <div class="title">Customer Debit / Credit Statement</div>
     <div class="muted">Customer: <b>${esc(name)}</b>${phone?` | Phone: ${esc(phone)}`:''}${rangeText} | তৈরির তারিখ: ${esc(todayStr())}</div>
     <table><thead><tr><th class="left">তারিখ</th><th class="left">বিবরণ</th><th>Debit</th><th>Credit</th><th>চলমান Baki</th></tr></thead>
@@ -2916,7 +3087,7 @@ function afterSalary(){
       w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Salary Report</title><style>
       body{font-family:'Noto Sans Bengali','Hind Siliguri',Arial,sans-serif;padding:24px;color:#111}h2{text-align:center;margin:0 0 6px}p{text-align:center;color:#555}
       table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #999;padding:7px;text-align:left}th{background:#eee}.total{text-align:right;font-size:18px;font-weight:bold;margin-top:14px}
-      </style></head><body><h2>S R Trading — Salary Report</h2><p>Nababbari chowmini, Addarsha cumilla.</p><p>সময়কাল: ${esc(from.value||'—')} থেকে ${esc(to.value||'—')}</p>
+      </style></head><body><h2>S R Trading — Salary Report</h2><p>Distribution &amp; Commission Agent<br>Office : Nababari chowmuny, Sadar, Cumilla. | Mobail: 01601-980370</p><p>সময়কাল: ${esc(from.value||'—')} থেকে ${esc(to.value||'—')}</p>
       <table><thead><tr><th>ক্রমিক</th><th>তারিখ</th><th>কর্মচারী</th><th>ধরন</th><th>পরিমাণ</th><th>নোট</th></tr></thead>
       <tbody>${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.date)}</td><td>${esc(r.employeeName)}</td><td>${esc(r.typeName)}</td><td>${money(r.amount)}</td><td>${esc(r.note||'—')}</td></tr>`).join('')}</tbody></table>
       <div class="total">মোট প্রদান: ${money(total)}</div><script>window.print()<\/script></body></html>`); w.document.close();
@@ -3403,10 +3574,10 @@ function afterStock(){
     const wrap = document.getElementById('stockTableWrap');
     if(!rows.length){ wrap.innerHTML = `<div class="empty">কোনো তথ্য নেই।</div>`; return; }
     wrap.innerHTML = `<table><thead><tr>
-      <th>কোম্পানি</th><th>Product</th><th>Opening</th><th>Lifting</th><th>Sales</th><th>Return</th><th>Damage</th><th>Closing</th><th>Stock Value</th><th>স্ট্যাটাস</th>
+      <th>কোম্পানি</th><th>Product</th><th>Opening</th><th>Lifting</th><th>Sales</th><th>Return</th><th>Closing</th><th>Stock Value</th><th>স্ট্যাটাস</th>
     </tr></thead><tbody>${rows.map(r=>`<tr>
       <td>${esc(companyName(r.p.companyId))}</td><td>${esc(r.p.name)}</td>
-      <td>${fmt(r.opening)}</td><td>${fmt(r.lifted)}</td><td>${fmt(r.sold)}</td><td>${fmt(r.returned)}</td><td>${fmt(r.damaged)}</td>
+      <td>${fmt(r.opening)}</td><td>${fmt(r.lifted)}</td><td>${fmt(r.sold)}</td><td>${fmt(r.returned)}</td>
       <td><b>${fmt(r.closing)}</b></td><td>${money(r.closing * Number(r.p.purchasePrice||0))}</td>
       <td>${r.low? '<span class="tag low">Low Stock</span>' : '<span class="tag ok">Normal</span>'}</td>
     </tr>`).join('')}</tbody></table>
@@ -3635,6 +3806,263 @@ function afterDamage(){
   }
   document.getElementById('damagePrint').onclick=printDamageReport;document.getElementById('damagePDF').onclick=printDamageReport;
   renderCart();draw();loadInvoicesByDate();
+}
+
+/* =========================================================
+   10-B. DUE / বাকি SHEET — Damage-এর মতো, Invoice Total থেকে বাকি টাকা বাদ
+========================================================= */
+function dueCollected(d){ return (DB.duePayments||[]).filter(p=>p.dueId===d.id).reduce((a,p)=>a+Number(p.amount||0),0); }
+function dueRemaining(d){ return Math.max(Number(d.amount||0)-dueCollected(d),0); }
+
+function renderDue(){
+  const shopList = [...new Set((DB.customers||[]).map(c=>c.name).filter(Boolean))];
+  return `
+  <div class="panel">
+    <div class="panel-head"><h3>💸 Due / বাকি Sheet — Invoice থেকে বাকি টাকা বাদ</h3></div>
+    <div class="panel-body">
+      <div class="small-note" style="margin-bottom:14px;">
+        Invoice Date নির্বাচন করলে সেই তারিখের Invoice দেখা যাবে। Invoice বেছে দোকানের নাম ও বাকি টাকা লিখে Save করলে ওই Invoice-এর Total থেকে Due বাদ হবে এবং বিস্তারিত নিচের Due Report-এ ও Invoice-এ লেখা থাকবে। পরে টাকা আদায় হলে নিচের <b>Due Payment</b> অংশ থেকে Payment দিন।
+      </div>
+      <form id="dueForm">
+        <div class="form-grid">
+          <div class="f-item"><label>Invoice Date *</label><input type="date" id="dueInvoiceDate" value="${todayStr()}" required></div>
+          <div class="f-item"><label>যে Sales Invoice থেকে Due বাদ হবে *</label><select id="dueInvoiceNo" required><option value="">আগে Invoice Date নির্বাচন করুন</option></select></div>
+          <div class="f-item"><label>Due তারিখ *</label><input type="date" id="dueDate" value="${todayStr()}" required></div>
+        </div>
+        <div class="panel" style="margin-top:15px">
+          <div class="panel-head"><h4>Due Entry (একাধিক দোকান যোগ করা যাবে)</h4></div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="f-item"><label>দোকানের নাম *</label><input type="text" id="dueShop" list="dueShopList" placeholder="দোকানের নাম"><datalist id="dueShopList">${shopList.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
+              <div class="f-item"><label>বাকি টাকা (৳) *</label><input type="number" id="dueAmount" min="0.01" step="0.01"></div>
+              <div class="f-item"><label>বিবরণ</label><input type="text" id="dueNote" placeholder="যেমন: ২ দিন পরে দেবে"></div>
+              <div class="f-item" style="align-self:end"><button class="btn" type="button" id="dueAdd">➕ যোগ করুন</button></div>
+            </div>
+            <div id="dueCart" class="table-wrap" style="margin-top:15px"></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:15px">
+          <button class="btn gold" type="submit">💾 Due Save & Invoice Total কমান</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="panel" id="duePayPanel">
+    <div class="panel-head"><h3>💰 Due Payment — বাকি আদায়</h3></div>
+    <div class="panel-body">
+      <div class="small-note" style="margin-bottom:14px;">
+        যে Due-র টাকা আদায় হয়েছে সেটি নির্বাচন করে টাকা লিখুন। আংশিক বা পুরো — দুইভাবেই Payment দেওয়া যাবে। আদায়ের টাকা Daily Cashbook-এ জমা হবে এবং Due-র অবশিষ্ট বাকি কমবে।
+      </div>
+      <form id="duePayForm" class="form-grid">
+        <div class="f-item"><label>Due নির্বাচন *</label><select id="duePayDue" required></select></div>
+        <div class="f-item"><label>দোকান</label><input type="text" id="duePayShop" readonly></div>
+        <div class="f-item"><label>অবশিষ্ট বাকি</label><input type="text" id="duePayRemain" readonly></div>
+        <div class="f-item"><label>আদায়ের টাকা (৳) *</label><input type="number" id="duePayAmount" min="0.01" step="0.01" required></div>
+        <div class="f-item"><label>আদায়ের তারিখ</label><input type="date" id="duePayDate" value="${todayStr()}"></div>
+        <div class="f-item"><label>নোট</label><input type="text" id="duePayNote" placeholder="প্রয়োজনে নোট লিখুন"></div>
+        <div class="f-item" style="align-self:end"><button class="btn gold" type="submit" style="width:100%">💾 Payment Save</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h3>📊 Due Report</h3>
+      <div class="filters">
+        <input type="date" id="dueFrom"><input type="date" id="dueTo">
+        <input type="text" id="dueSearch" placeholder="দোকানের নাম খুঁজুন">
+        <button class="btn" type="button" id="duePrint">🖨️ Print</button>
+      </div>
+    </div>
+    <div class="panel-body"><div id="dueSummary" class="grid-cards"></div><div id="dueReportTable" class="table-wrap"></div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h3>📒 Due Payment তালিকা</h3></div>
+    <div class="panel-body table-wrap" id="duePayTable"></div>
+  </div>`;
+}
+
+function afterDue(){
+  DB.dues = DB.dues||[];
+  DB.duePayments = DB.duePayments||[];
+  let cart = [];
+  const invSel = document.getElementById('dueInvoiceNo');
+  const cartArea = document.getElementById('dueCart');
+  const getSale = ()=>DB.sales.find(x=>x.id===invSel.value);
+
+  function loadInvoices(){
+    const d = document.getElementById('dueInvoiceDate').value;
+    const list = (DB.sales||[]).filter(x=>String(x.date||'')===d);
+    invSel.innerHTML = '<option value="">— এই তারিখের Invoice নির্বাচন করুন —</option>' +
+      list.map(x=>`<option value="${x.id}">${esc(x.invoiceNo)} — ${esc(x.customerName||'Customer')} — Total: ${money(x.total||0)}</option>`).join('');
+  }
+  function renderCart(){
+    cartArea.innerHTML = cart.length ? `<table><thead><tr><th>দোকানের নাম</th><th>বাকি টাকা</th><th>বিবরণ</th><th></th></tr></thead><tbody>
+      ${cart.map((x,i)=>`<tr><td>${esc(x.shopName)}</td><td>${money(x.amount)}</td><td>${esc(x.note||'—')}</td><td><button type="button" class="btn small danger" data-due-cart-del="${i}">Delete</button></td></tr>`).join('')}
+      </tbody></table><div class="cart-total">মোট Due: ${money(cart.reduce((a,x)=>a+x.amount,0))}</div>` :
+      '<div class="empty">কোনো Due যোগ করা হয়নি।</div>';
+    cartArea.querySelectorAll('[data-due-cart-del]').forEach(b=>b.onclick=()=>{ cart.splice(Number(b.dataset.dueCartDel),1); renderCart(); });
+  }
+  document.getElementById('dueInvoiceDate').addEventListener('change', loadInvoices);
+
+  document.getElementById('dueAdd').onclick = ()=>{
+    if(!getSale()){ alert('আগে Invoice নির্বাচন করুন।'); return; }
+    const shopName = document.getElementById('dueShop').value.trim();
+    const amount = Number(document.getElementById('dueAmount').value);
+    if(!shopName){ alert('দোকানের নাম লিখুন।'); return; }
+    if(!amount || amount<=0){ alert('সঠিক বাকি টাকা লিখুন।'); return; }
+    cart.push({shopName, amount, note:document.getElementById('dueNote').value.trim()});
+    document.getElementById('dueShop').value=''; document.getElementById('dueAmount').value=''; document.getElementById('dueNote').value='';
+    renderCart();
+  };
+
+  document.getElementById('dueForm').onsubmit = e=>{
+    e.preventDefault();
+    const sale = getSale();
+    if(!sale){ alert('Invoice নির্বাচন করুন।'); return; }
+    if(!cart.length){ alert('কমপক্ষে একটি Due যোগ করুন।'); return; }
+    const dueTotal = cart.reduce((a,x)=>a+x.amount,0), oldTotal = Number(sale.total||0);
+    if(dueTotal>oldTotal+0.0001){ alert('মোট Due Invoice-এর বর্তমান Total-এর চেয়ে বেশি হতে পারবে না।'); return; }
+    if(Number(sale.paid||0) > oldTotal-dueTotal+0.0001){
+      if(!confirm(`Due বাদ দিলে Invoice Total (${money(oldTotal-dueTotal)}) এই Invoice-এর Paid (${money(sale.paid)}) এর চেয়ে কম হবে এবং Baki ০ দেখাবে। চালিয়ে যাবেন?`)) return;
+    }
+    const date = document.getElementById('dueDate').value||todayStr();
+    cart.forEach(x=>DB.dues.push({id:uid('due'), date, salesId:sale.id, invoiceNo:sale.invoiceNo, shopName:x.shopName, amount:x.amount, note:x.note, oldInvoiceTotal:oldTotal}));
+    recalcSale(sale);
+    DB.dues.filter(d=>d.salesId===sale.id).forEach(d=>d.newInvoiceTotal=sale.total);
+    saveDB(); toast(`Invoice ${sale.invoiceNo}-এর ${money(dueTotal)} Due বাদ হয়েছে`); render();
+  };
+
+  /* ----- Due Payment (বাকি আদায়) ----- */
+  const paySel = document.getElementById('duePayDue');
+  function fillPaySelect(selectedId){
+    const open = DB.dues.filter(d=>dueRemaining(d)>0.0001).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    paySel.innerHTML = '<option value="">— Due নির্বাচন করুন —</option>' + open.map(d=>`<option value="${d.id}">${esc(d.invoiceNo)} — ${esc(d.shopName)} — অবশিষ্ট: ${money(dueRemaining(d))}</option>`).join('');
+    if(selectedId) paySel.value = selectedId;
+    showPayInfo();
+  }
+  function showPayInfo(){
+    const d = DB.dues.find(x=>x.id===paySel.value);
+    document.getElementById('duePayShop').value = d ? d.shopName : '';
+    document.getElementById('duePayRemain').value = d ? money(dueRemaining(d)) : '';
+    const amt = document.getElementById('duePayAmount');
+    amt.max = d ? String(dueRemaining(d)) : '';
+  }
+  paySel.addEventListener('change', showPayInfo);
+
+  document.getElementById('duePayForm').onsubmit = e=>{
+    e.preventDefault();
+    const d = DB.dues.find(x=>x.id===paySel.value);
+    if(!d){ alert('Due নির্বাচন করুন।'); return; }
+    const amt = Number(document.getElementById('duePayAmount').value);
+    const rem = dueRemaining(d);
+    if(!isFinite(amt) || amt<=0){ alert('সঠিক টাকা লিখুন।'); return; }
+    if(amt>rem+0.0001){ alert(`আদায়ের টাকা অবশিষ্ট বাকির (${money(rem)}) চেয়ে বেশি হতে পারবে না।`); return; }
+    const date = document.getElementById('duePayDate').value||todayStr();
+    const note = document.getElementById('duePayNote').value.trim();
+    const id = uid('dpay');
+    DB.duePayments.push({id, date, dueId:d.id, salesId:d.salesId, invoiceNo:d.invoiceNo, shopName:d.shopName, amount:amt, note});
+    DB.cashbook.push({id:uid('cb'), date, type:'in', category:'baki_collection', categoryName:'বাকি আদায়', amount:amt, note:`Due Collection — ${d.invoiceNo} — ${d.shopName}${note?' — '+note:''}`, source:'due-payment', refId:id});
+    saveDB(); toast(`${d.shopName} — ${money(amt)} Due আদায় সংরক্ষণ হয়েছে`); render();
+  };
+
+  /* ----- Report ----- */
+  function rows(){
+    const from = document.getElementById('dueFrom').value||'0000-01-01', to = document.getElementById('dueTo').value||'9999-12-31';
+    const q = document.getElementById('dueSearch').value.trim().toLowerCase();
+    return DB.dues.filter(d=>{ const dt=String(d.date||''); return dt>=from && dt<=to && (!q || String(d.shopName||'').toLowerCase().includes(q)); })
+      .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  }
+  function draw(){
+    const r = rows();
+    const total = r.reduce((a,d)=>a+Number(d.amount||0),0);
+    const collected = r.reduce((a,d)=>a+dueCollected(d),0);
+    const remaining = r.reduce((a,d)=>a+dueRemaining(d),0);
+    const byShop = {};
+    r.forEach(d=>{ const k=String(d.shopName||'—').trim(); (byShop[k]=byShop[k]||{count:0,amount:0,paid:0,rem:0}); byShop[k].count++; byShop[k].amount+=Number(d.amount||0); byShop[k].paid+=dueCollected(d); byShop[k].rem+=dueRemaining(d); });
+    document.getElementById('dueSummary').innerHTML = `<div class="stat-card"><div class="lbl">Due Entry</div><div class="val">${r.length}</div></div><div class="stat-card"><div class="lbl">মোট Due</div><div class="val">${money(total)}</div></div><div class="stat-card"><div class="lbl">মোট আদায়</div><div class="val">${money(collected)}</div></div><div class="stat-card red"><div class="lbl">অবশিষ্ট বাকি</div><div class="val">${money(remaining)}</div></div>`;
+    const shopTbl = Object.keys(byShop).length ? `<div style="margin:15px 0"><h4>🏪 দোকান অনুযায়ী বাকি</h4><table><thead><tr><th>দোকান</th><th>Entry</th><th>মোট Due</th><th>আদায়</th><th>অবশিষ্ট বাকি</th></tr></thead><tbody>${Object.entries(byShop).sort((a,b)=>b[1].rem-a[1].rem).map(([n,v])=>`<tr><td>${esc(n)}</td><td>${v.count}</td><td>${money(v.amount)}</td><td>${money(v.paid)}</td><td><b>${money(v.rem)}</b></td></tr>`).join('')}</tbody></table></div>` : '';
+    const detail = r.length ? `<table><thead><tr><th>Due তারিখ</th><th>Invoice Date</th><th>Invoice</th><th>দোকানের নাম</th><th>Due টাকা</th><th>আদায়</th><th>অবশিষ্ট</th><th>অবস্থা</th><th>Invoice Total (Due-র পর)</th><th>বিবরণ</th><th>Action</th></tr></thead><tbody>${r.map(d=>{
+      const sale = DB.sales.find(x=>x.id===d.salesId);
+      const rem = dueRemaining(d);
+      return `<tr><td>${esc(d.date||'—')}</td><td>${esc(sale?.date||'—')}</td><td>${esc(d.invoiceNo||'—')}</td><td>${esc(d.shopName||'—')}</td><td>${money(d.amount)}</td><td>${money(dueCollected(d))}</td><td>${rem>0.0001?`<span class="tag due">${money(rem)}</span>`:money(0)}</td><td>${rem>0.0001?(dueCollected(d)>0?'আংশিক আদায়':'বাকি'):'<span class="tag paid">পরিশোধিত</span>'}</td><td>${money(d.newInvoiceTotal??sale?.total??0)}</td><td>${esc(d.note||'—')}</td><td>${rem>0.0001?`<button type="button" class="btn small gold" data-due-pay="${d.id}">💰 Payment</button> `:''}${isAdmin()?`<button type="button" class="btn small" data-due-edit="${d.id}">✏️ Edit</button> <button type="button" class="btn small danger" data-due-delete="${d.id}">🗑️ Delete</button>`:''}</td></tr>`;
+    }).join('')}</tbody></table>` : '<div class="empty">কোনো Due Entry নেই।</div>';
+    document.getElementById('dueReportTable').innerHTML = shopTbl + detail;
+    document.querySelectorAll('[data-due-pay]').forEach(b=>b.onclick=()=>{ fillPaySelect(b.dataset.duePay); document.getElementById('duePayPanel').scrollIntoView({behavior:'smooth',block:'start'}); document.getElementById('duePayAmount').focus(); });
+    document.querySelectorAll('[data-due-edit]').forEach(b=>b.onclick=()=>editDue(b.dataset.dueEdit));
+    document.querySelectorAll('[data-due-delete]').forEach(b=>b.onclick=()=>deleteDue(b.dataset.dueDelete));
+    drawPayments();
+  }
+  function drawPayments(){
+    const list = [...DB.duePayments].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    document.getElementById('duePayTable').innerHTML = list.length ? `<table><thead><tr><th>তারিখ</th><th>Invoice</th><th>দোকান</th><th>আদায়</th><th>Due-র অবশিষ্ট</th><th>নোট</th><th>Action</th></tr></thead><tbody>${list.map(p=>{
+      const d = DB.dues.find(x=>x.id===p.dueId);
+      return `<tr><td>${esc(p.date)}</td><td>${esc(p.invoiceNo||'—')}</td><td>${esc(p.shopName||'—')}</td><td>${money(p.amount)}</td><td>${d?money(dueRemaining(d)):'—'}</td><td>${esc(p.note||'—')}</td><td>${isAdmin()?`<button type="button" class="btn small" data-dpay-edit="${p.id}">✏️ Edit</button> <button type="button" class="btn small danger" data-dpay-del="${p.id}">🗑️ Delete</button>`:''}</td></tr>`;
+    }).join('')}</tbody></table>` : '<div class="empty">এখনো কোনো Due Payment নেই।</div>';
+    document.querySelectorAll('[data-dpay-edit]').forEach(b=>b.onclick=()=>editPayment(b.dataset.dpayEdit));
+    document.querySelectorAll('[data-dpay-del]').forEach(b=>b.onclick=()=>deletePayment(b.dataset.dpayDel));
+  }
+  function editPayment(id){
+    const p = DB.duePayments.find(x=>x.id===id); if(!p) return;
+    const d = DB.dues.find(x=>x.id===p.dueId);
+    const amtStr = prompt('আদায়ের টাকা:', String(p.amount)); if(amtStr===null) return;
+    const amt = Number(amtStr); if(!isFinite(amt)||amt<=0){ alert('সঠিক টাকা দিন।'); return; }
+    if(d && amt > dueRemaining(d)+Number(p.amount)+0.0001){ alert('আদায় Due-র মোট টাকার চেয়ে বেশি হতে পারবে না।'); return; }
+    const date = prompt('তারিখ (YYYY-MM-DD):', p.date); if(date===null) return;
+    const note = prompt('নোট:', p.note||''); if(note===null) return;
+    p.amount = amt; p.date = date||p.date; p.note = note.trim();
+    DB.cashbook.filter(c=>c.source==='due-payment' && c.refId===p.id).forEach(c=>{ c.amount=amt; c.date=p.date; c.note=`Due Collection — ${p.invoiceNo} — ${p.shopName}${p.note?' — '+p.note:''}`; });
+    saveDB(); toast('Due Payment আপডেট হয়েছে'); render();
+  }
+  function deletePayment(id){
+    const p = DB.duePayments.find(x=>x.id===id); if(!p) return;
+    if(!confirm(`${p.shopName} — ${money(p.amount)} Payment মুছে ফেলবেন? Due-র বাকি আবার বাড়বে এবং Cashbook থেকেও বাদ যাবে।`)) return;
+    DB.duePayments = DB.duePayments.filter(x=>x.id!==id);
+    DB.cashbook = DB.cashbook.filter(c=>!(c.source==='due-payment' && c.refId===id));
+    saveDB(); toast('Due Payment মুছে ফেলা হয়েছে'); render();
+  }
+  function syncTotals(sale){ DB.dues.filter(d=>d.salesId===sale.id).forEach(d=>d.newInvoiceTotal=sale.total); }
+  function editDue(id){
+    const d = DB.dues.find(x=>x.id===id); if(!d) return;
+    const sale = DB.sales.find(x=>x.id===d.salesId);
+    if(!sale){ alert('এই Due-র Sales Invoice পাওয়া যায়নি।'); return; }
+    const shop = prompt('দোকানের নাম:', d.shopName||''); if(shop===null) return;
+    const amtStr = prompt('বাকি টাকা:', String(d.amount)); if(amtStr===null) return;
+    const amt = Number(amtStr); if(!isFinite(amt)||amt<=0){ alert('সঠিক টাকা দিন।'); return; }
+    if(amt < dueCollected(d)-0.0001){ alert(`এই Due-র ${money(dueCollected(d))} ইতিমধ্যে আদায় হয়েছে, তাই এর চেয়ে কম করা যাবে না।`); return; }
+    const note = prompt('বিবরণ:', d.note||''); if(note===null) return;
+    if(amt-Number(d.amount) > Number(sale.total||0)+0.0001){ alert('নতুন Due Invoice-এর বর্তমান Total-এর চেয়ে বেশি হতে পারবে না।'); return; }
+    d.shopName = shop.trim()||d.shopName; d.amount = amt; d.note = note.trim();
+    DB.duePayments.filter(p=>p.dueId===d.id).forEach(p=>{ p.shopName=d.shopName; });
+    recalcSale(sale); syncTotals(sale);
+    saveDB(); toast('Due Entry আপডেট হয়েছে'); render();
+  }
+  function deleteDue(id){
+    const d = DB.dues.find(x=>x.id===id); if(!d) return;
+    if(DB.duePayments.some(p=>p.dueId===id)){ alert('এই Due-র Payment আদায় হয়েছে। আগে নিচের Due Payment তালিকা থেকে Payment মুছুন, তারপর Due Delete করুন।'); return; }
+    if(!confirm(`${d.shopName} — ${money(d.amount)} Due Delete করবেন? Invoice-এর Total আবার বাড়বে।`)) return;
+    DB.dues = DB.dues.filter(x=>x.id!==id);
+    const sale = DB.sales.find(x=>x.id===d.salesId);
+    if(sale){ recalcSale(sale); syncTotals(sale); }
+    saveDB(); toast('Due Entry মুছে ফেলা হয়েছে'); render();
+  }
+  ['dueFrom','dueTo'].forEach(i=>document.getElementById(i).addEventListener('change',draw));
+  document.getElementById('dueSearch').addEventListener('input',draw);
+
+  document.getElementById('duePrint').onclick = ()=>{
+    const r = rows();
+    const total = r.reduce((a,d)=>a+Number(d.amount||0),0);
+    const collected = r.reduce((a,d)=>a+dueCollected(d),0);
+    const remaining = r.reduce((a,d)=>a+dueRemaining(d),0);
+    const w = window.open('','_blank','width=1100,height=800'); if(!w){ alert('Popup blocked. Browser থেকে popup allow করুন।'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Due Report</title><style>body{font-family:Arial,'Noto Sans Bengali',sans-serif;padding:24px;color:#222}h1{text-align:center;margin:0 0 6px}.meta{text-align:center;color:#555;margin-bottom:16px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #aaa;padding:4px 6px;text-align:left}th{background:#f3f3f3}.total{text-align:right;font-size:15px;font-weight:bold;margin-top:14px;line-height:1.7}@media print{.no-print{display:none}}</style></head><body>
+    <h1>S R Trading — Due / বাকি Report</h1><div class="meta">${esc(document.getElementById('dueFrom').value||'শুরু')} — ${esc(document.getElementById('dueTo').value||'আজ পর্যন্ত')}</div>
+    <table><thead><tr><th>Due তারিখ</th><th>Invoice</th><th>দোকানের নাম</th><th>Due টাকা</th><th>আদায়</th><th>অবশিষ্ট</th><th>বিবরণ</th></tr></thead><tbody>${r.map(d=>`<tr><td>${esc(d.date||'—')}</td><td>${esc(d.invoiceNo||'—')}</td><td>${esc(d.shopName||'—')}</td><td>${money(d.amount)}</td><td>${money(dueCollected(d))}</td><td>${money(dueRemaining(d))}</td><td>${esc(d.note||'—')}</td></tr>`).join('')}</tbody></table>
+    <div class="total">মোট Due: ${money(total)}<br>মোট আদায়: ${money(collected)}<br>অবশিষ্ট বাকি: ${money(remaining)}</div><div class="no-print" style="text-align:center;margin-top:20px"><button onclick="window.print()">Print / Save as PDF</button></div></body></html>`);
+    w.document.close();
+  };
+  loadInvoices(); renderCart(); fillPaySelect(); draw();
 }
 
 /* =========================================================
@@ -4009,7 +4437,7 @@ function afterCashbook(){
     const company=sType.value==='supplier'&&sCompany.value ? sCompany.options[sCompany.selectedIndex].text : '';
     const w=window.open('','_blank');
     if(!w){alert('PDF রিপোর্ট খুলতে Popup অনুমতি দিন।');return;}
-    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h2{text-align:center}p{text-align:center;color:#555}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #999;padding:8px;text-align:left}th{background:#eee}.total{text-align:right;font-size:18px;font-weight:bold;margin-top:14px}@media print{button{display:none}}</style></head><body><h2>S R Trading — '+esc(title)+'</h2><p>Nababbari chowmini, Addarsha cumilla.</p><p>তারিখ: '+esc(sFrom.value||'—')+' থেকে '+esc(sTo.value||'—')+(company?' | কোম্পানি: '+esc(company):'')+'</p><table><thead><tr><th>ক্রমিক</th><th>তারিখ</th><th>'+(sType.value==='supplier'?'কোম্পানি':'খাত')+'</th><th>পরিমাণ</th><th>বিবরণ</th></tr></thead><tbody>'+rows.map(function(r,i){return '<tr><td>'+(i+1)+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.company)+'</td><td>'+money(r.amount)+'</td><td>'+esc(r.note||'—')+'</td></tr>';}).join('')+'</tbody></table><div class="total">মোট: '+money(total)+'</div><script>window.onload=function(){window.print()}<\/script></body></html>');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h2{text-align:center}p{text-align:center;color:#555}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #999;padding:8px;text-align:left}th{background:#eee}.total{text-align:right;font-size:18px;font-weight:bold;margin-top:14px}@media print{button{display:none}}</style></head><body><h2>S R Trading — '+esc(title)+'</h2><p>Distribution &amp; Commission Agent<br>Office : Nababari chowmuny, Sadar, Cumilla. | Mobail: 01601-980370</p><p>তারিখ: '+esc(sFrom.value||'—')+' থেকে '+esc(sTo.value||'—')+(company?' | কোম্পানি: '+esc(company):'')+'</p><table><thead><tr><th>ক্রমিক</th><th>তারিখ</th><th>'+(sType.value==='supplier'?'কোম্পানি':'খাত')+'</th><th>পরিমাণ</th><th>বিবরণ</th></tr></thead><tbody>'+rows.map(function(r,i){return '<tr><td>'+(i+1)+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.company)+'</td><td>'+money(r.amount)+'</td><td>'+esc(r.note||'—')+'</td></tr>';}).join('')+'</tbody></table><div class="total">মোট: '+money(total)+'</div><script>window.onload=function(){window.print()}<\/script></body></html>');
     w.document.close();
   };
 
@@ -4157,7 +4585,7 @@ function printProductReport(mode){
   </style></head><body>
   <div class="report-print-header">
     <h1 style="margin:0">S R Trading</h1>
-    <div style="font-size:13px;margin:4px 0 10px;">Nababbari chowmini, Addarsha cumilla.</div>
+    <div style="font-size:13px;margin:4px 0 10px;">Distribution &amp; Commission Agent<br>Office : Nababari chowmuny, Sadar, Cumilla. | Mobail: 01601-980370</div>
     <h2 style="margin:6px 0">Product Wise Sales Report</h2>
     <div>সময়কাল: ${esc(fromV)} থেকে ${esc(toV)}</div>
     <div>${compId?`কোম্পানি: ${esc(companyName(compId))}`:'সব কোম্পানি'}</div>
@@ -4614,11 +5042,6 @@ function afterBackup(){
 
 document.getElementById('loginScreen').style.display='flex';
 restoreSession();
-</script>
-<script>
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
-}
 </script>
 </body>
 </html>
